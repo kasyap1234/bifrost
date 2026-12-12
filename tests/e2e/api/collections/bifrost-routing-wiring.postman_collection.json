@@ -20280,7 +20280,7 @@
     },
     {
       "name": "A Claude Code subscription request for a model its VK does not permit is refused by the VK",
-      "description": "Claude Code on a subscription sends its own OAuth token on /anthropic, so Bifrost skips key selection. The VK permits only gpt-4o-mini on a run-scoped provider, so no provider is allowed for the bare Claude model. The request is pinned to anthropic and governance refuses it with a 403 that names the VK, rather than failing provider resolution with a 400. The token is never sent upstream.",
+      "description": "Anthropic is configured without keys. A subscription request on /anthropic with a fresh VK is refused for the provider. After the VK allows only Sonnet, the same Haiku request is refused for the model. Both refusals name the VK and return a 403 permission_error before streaming starts.",
       "item": [
         {
           "id": "rt-anthropic-subscription-vk-refusal-01-add-provider",
@@ -20321,58 +20321,13 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\"provider\":\"catwiring-rt-anthropic-subscription-vk-refusal-{{run_id}}\",\"custom_provider_config\":{\"base_provider_type\":\"openai\",\"is_key_less\":false}}"
+              "raw": "{\"provider\":\"anthropic\"}"
             }
           }
         },
         {
-          "id": "rt-anthropic-subscription-vk-refusal-02-add-key",
-          "name": "02. add key k1 [anthropic-subscription-vk-refusal]",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var acceptable = [200,201];",
-                  "var cleanupReq = \"cleanup: delete vk [anthropic-subscription-vk-refusal]\";",
-                  "pm.test(\"02. add key k1 [anthropic-subscription-vk-refusal]\", function () {",
-                  "  pm.expect(acceptable, 'status ' + pm.response.code + ' body ' + pm.response.text()).to.include(pm.response.code);",
-                  "});",
-                  "if (acceptable.indexOf(pm.response.code) < 0) { pm.execution.setNextRequest(cleanupReq); }"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{base_url}}/api/providers/catwiring-rt-anthropic-subscription-vk-refusal-{{run_id}}/keys",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "providers",
-                "catwiring-rt-anthropic-subscription-vk-refusal-{{run_id}}",
-                "keys"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\"id\":\"k1-{{run_id}}\",\"name\":\"catwiring-rt-anthropic-subscription-vk-refusal-k1-{{run_id}}\",\"models\":[\"gpt-4o-mini\"],\"enabled\":true,\"value\":\"env.OPENAI_API_KEY\"}"
-            }
-          }
-        },
-        {
-          "id": "rt-anthropic-subscription-vk-refusal-03-create-vk",
-          "name": "03. create vk [anthropic-subscription-vk-refusal]",
+          "id": "rt-anthropic-subscription-vk-refusal-02-create-vk",
+          "name": "02. create vk [anthropic-subscription-vk-refusal]",
           "event": [
             {
               "listen": "test",
@@ -20381,7 +20336,7 @@
                 "exec": [
                   "var cleanupReq = \"cleanup: delete vk [anthropic-subscription-vk-refusal]\";",
                   "var ok = pm.response.code === 200 || pm.response.code === 201;",
-                  "pm.test(\"03. create vk [anthropic-subscription-vk-refusal]\", function () {",
+                  "pm.test(\"02. create vk [anthropic-subscription-vk-refusal]\", function () {",
                   "  pm.expect([200, 201], 'status ' + pm.response.code + ' body ' + pm.response.text()).to.include(pm.response.code);",
                   "});",
                   "if (ok) {",
@@ -20417,93 +20372,13 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\"name\":\"catwiring-rtvk-anthropic-subscription-vk-refusal-{{run_id}}\",\"is_active\":true,\"provider_configs\":[{\"provider\":\"catwiring-rt-anthropic-subscription-vk-refusal-{{run_id}}\",\"key_ids\":[\"*\"],\"allowed_models\":[\"gpt-4o-mini\"],\"blacklisted_models\":[],\"weight\":1}]}"
+              "raw": "{\"name\":\"catwiring-rtvk-anthropic-subscription-vk-refusal-{{run_id}}\",\"is_active\":true,\"provider_configs\":[]}"
             }
           }
         },
         {
-          "id": "rt-anthropic-subscription-vk-refusal-04-await-catalog",
-          "name": "04. wait for the catalog to list the provider's models [anthropic-subscription-vk-refusal]",
-          "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var pollKey = '__poll_' + pm.info.requestName;",
-                  "var attempt = parseInt(pm.collectionVariables.get(pollKey) || '0', 10);",
-                  "pm.collectionVariables.set('__cur_poll_key', pollKey);",
-                  "pm.collectionVariables.set('__cur_poll_attempt', String(attempt));"
-                ]
-              }
-            },
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "var maxAttempts = 8;",
-                  "var pollKey = '__poll_' + pm.info.requestName;",
-                  "var attempt = parseInt(pm.collectionVariables.get(pollKey) || '0', 10);",
-                  "var cleanupReq = \"cleanup: delete vk [anthropic-subscription-vk-refusal]\";",
-                  "function assertNow() {",
-                  "  var providerName = 'catwiring-rt-anthropic-subscription-vk-refusal-' + pm.variables.get('run_id');",
-                  "  var expected = [\"gpt-4o-mini\"].map(function (m) { return pm.variables.replaceIn(m); });",
-                  "  if (pm.response.code !== 200) { throw new Error('list models status ' + pm.response.code); }",
-                  "  var names = ((pm.response.json() || {}).models || []).filter(function (m) { return m.provider === providerName; })",
-                  "    .map(function (m) { return m.name; });",
-                  "  if (names.length === 0) { throw new Error('the catalog lists no models for ' + providerName + ' yet'); }",
-                  "  expected.forEach(function (m) {",
-                  "    if (names.indexOf(m) < 0) { throw new Error('the catalog does not list ' + m + ' for ' + providerName + ' yet: ' + JSON.stringify(names.slice(0, 20))); }",
-                  "  });",
-                  "}",
-                  "var ok = true, errMsg = '';",
-                  "try { assertNow(); } catch (e) { ok = false; errMsg = e.message; }",
-                  "if (ok) {",
-                  "  pm.collectionVariables.set(pollKey, '0');",
-                  "  pm.test(\"04. wait for the catalog to list the provider's models [anthropic-subscription-vk-refusal]\", function () { pm.expect(true, 'assertion satisfied').to.be.true; });",
-                  "} else if (attempt < maxAttempts) {",
-                  "  pm.collectionVariables.set(pollKey, String(attempt + 1));",
-                  "  var sleepMs = Math.min(250 * Math.pow(2, attempt), 4000);",
-                  "  var start = Date.now(); while (Date.now() - start < sleepMs) {}",
-                  "  pm.execution.setNextRequest(pm.info.requestName);",
-                  "} else {",
-                  "  pm.collectionVariables.set(pollKey, '0');",
-                  "  pm.test(\"04. wait for the catalog to list the provider's models [anthropic-subscription-vk-refusal]\", function () { throw new Error('gave up after ' + (maxAttempts + 1) + ' attempts: ' + errMsg); });",
-                  "  pm.execution.setNextRequest(cleanupReq);",
-                  "}"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{base_url}}/api/models?provider=catwiring-rt-anthropic-subscription-vk-refusal-{{run_id}}&limit=1000",
-              "host": [
-                "{{base_url}}"
-              ],
-              "path": [
-                "api",
-                "models"
-              ],
-              "query": [
-                {
-                  "key": "provider",
-                  "value": "catwiring-rt-anthropic-subscription-vk-refusal-{{run_id}}"
-                },
-                {
-                  "key": "limit",
-                  "value": "1000"
-                }
-              ]
-            }
-          }
-        },
-        {
-          "id": "rt-anthropic-subscription-vk-refusal-05-route",
-          "name": "05. subscription request for a model the VK permits nowhere: 403 naming the VK, not a provider-resolution 400 [anthropic-subscription-vk-refusal]",
+          "id": "rt-anthropic-subscription-vk-refusal-03-route",
+          "name": "03. non-streaming subscription request blocked by VK (403): Provider 'anthropic' [anthropic-subscription-vk-refusal]",
           "event": [
             {
               "listen": "test",
@@ -20517,10 +20392,12 @@
                   "  var msg = (body.error && (body.error.message || body.error)) || body.message || '';",
                   "  var expectedSubstr = pm.variables.replaceIn(\"Provider 'anthropic' is not allowed for virtual key 'catwiring-rtvk-anthropic-subscription-vk-refusal-{{run_id}}'\");",
                   "  if (String(msg).indexOf(expectedSubstr) < 0) { throw new Error('error message=' + msg + ' expected to contain ' + expectedSubstr); }",
+                  "  if (body.type !== 'error') { throw new Error('expected Anthropic error envelope, got ' + body.type); }",
+                  "  if (!body.error || body.error.type !== \"permission_error\") { throw new Error('expected error.type=permission_error, got ' + pm.response.text()); }",
                   "}",
                   "var ok = true, errMsg = '';",
                   "try { assertNow(); } catch (e) { ok = false; errMsg = e.message; }",
-                  "pm.test(\"05. subscription request for a model the VK permits nowhere: 403 naming the VK, not a provider-resolution 400 [anthropic-subscription-vk-refusal]\", function () { if (!ok) { throw new Error(errMsg); } });",
+                  "pm.test(\"03. non-streaming subscription request blocked by VK (403): Provider 'anthropic' [anthropic-subscription-vk-refusal]\", function () { if (!ok) { throw new Error(errMsg); } });",
                   "if (!ok) { pm.execution.setNextRequest(cleanupReq); }"
                 ]
               }
@@ -20560,6 +20437,252 @@
             "body": {
               "mode": "raw",
               "raw": "{\"model\":\"claude-haiku-4-5\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with the single word: ok.\"}],\"max_tokens\":5}"
+            }
+          }
+        },
+        {
+          "id": "rt-anthropic-subscription-vk-refusal-04-route",
+          "name": "04. streaming subscription request blocked by VK (403): Provider 'anthropic' [anthropic-subscription-vk-refusal]",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var cleanupReq = \"cleanup: delete vk [anthropic-subscription-vk-refusal]\";",
+                  "function assertNow() {",
+                  "  if (pm.response.code !== 403) { throw new Error('expected status 403 got ' + pm.response.code + ' body ' + pm.response.text()); }",
+                  "  var body = pm.response.json();",
+                  "  var msg = (body.error && (body.error.message || body.error)) || body.message || '';",
+                  "  var expectedSubstr = pm.variables.replaceIn(\"Provider 'anthropic' is not allowed for virtual key 'catwiring-rtvk-anthropic-subscription-vk-refusal-{{run_id}}'\");",
+                  "  if (String(msg).indexOf(expectedSubstr) < 0) { throw new Error('error message=' + msg + ' expected to contain ' + expectedSubstr); }",
+                  "  if (body.type !== 'error') { throw new Error('expected Anthropic error envelope, got ' + body.type); }",
+                  "  if (!body.error || body.error.type !== \"permission_error\") { throw new Error('expected error.type=permission_error, got ' + pm.response.text()); }",
+                  "}",
+                  "var ok = true, errMsg = '';",
+                  "try { assertNow(); } catch (e) { ok = false; errMsg = e.message; }",
+                  "pm.test(\"04. streaming subscription request blocked by VK (403): Provider 'anthropic' [anthropic-subscription-vk-refusal]\", function () { if (!ok) { throw new Error(errMsg); } });",
+                  "if (!ok) { pm.execution.setNextRequest(cleanupReq); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-bf-vk",
+                "value": "{{vkval_anthropic-subscription-vk-refusal}}"
+              },
+              {
+                "key": "user-agent",
+                "value": "claude-cli/2.9.0 (external, cli)"
+              },
+              {
+                "key": "authorization",
+                "value": "Bearer sk-ant-oat01-routing-harness-not-a-real-token"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/anthropic/v1/messages",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "anthropic",
+                "v1",
+                "messages"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"model\":\"claude-haiku-4-5\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with the single word: ok.\"}],\"max_tokens\":5,\"stream\":true}"
+            }
+          }
+        },
+        {
+          "id": "rt-anthropic-subscription-vk-refusal-05-update-vk",
+          "name": "05. allow only Sonnet on anthropic [anthropic-subscription-vk-refusal]",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var pcIds = JSON.parse(pm.collectionVariables.get('vkpc_anthropic-subscription-vk-refusal') || '{}');",
+                  "pm.request.body.update(JSON.stringify({ provider_configs: [{ provider: \"anthropic\", allowed_models: [\"claude-sonnet-4-5\"], key_ids: [\"*\"], id: pcIds[\"anthropic\"] != null ? pcIds[\"anthropic\"] : undefined }] }));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var cleanupReq = \"cleanup: delete vk [anthropic-subscription-vk-refusal]\";",
+                  "pm.test(\"05. allow only Sonnet on anthropic [anthropic-subscription-vk-refusal]\", function () {",
+                  "  pm.expect(pm.response.code, 'status ' + pm.response.code + ' body ' + pm.response.text()).to.equal(200);",
+                  "});",
+                  "if (pm.response.code !== 200) { pm.execution.setNextRequest(cleanupReq); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/governance/virtual-keys/{{vkid_anthropic-subscription-vk-refusal}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "governance",
+                "virtual-keys",
+                "{{vkid_anthropic-subscription-vk-refusal}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          }
+        },
+        {
+          "id": "rt-anthropic-subscription-vk-refusal-06-route",
+          "name": "06. non-streaming subscription request blocked by VK (403): Model 'claude-haiku-4-5' [anthropic-subscription-vk-refusal]",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var cleanupReq = \"cleanup: delete vk [anthropic-subscription-vk-refusal]\";",
+                  "function assertNow() {",
+                  "  if (pm.response.code !== 403) { throw new Error('expected status 403 got ' + pm.response.code + ' body ' + pm.response.text()); }",
+                  "  var body = pm.response.json();",
+                  "  var msg = (body.error && (body.error.message || body.error)) || body.message || '';",
+                  "  var expectedSubstr = pm.variables.replaceIn(\"Model 'claude-haiku-4-5' is not allowed for virtual key 'catwiring-rtvk-anthropic-subscription-vk-refusal-{{run_id}}'\");",
+                  "  if (String(msg).indexOf(expectedSubstr) < 0) { throw new Error('error message=' + msg + ' expected to contain ' + expectedSubstr); }",
+                  "  if (body.type !== 'error') { throw new Error('expected Anthropic error envelope, got ' + body.type); }",
+                  "  if (!body.error || body.error.type !== \"permission_error\") { throw new Error('expected error.type=permission_error, got ' + pm.response.text()); }",
+                  "}",
+                  "var ok = true, errMsg = '';",
+                  "try { assertNow(); } catch (e) { ok = false; errMsg = e.message; }",
+                  "pm.test(\"06. non-streaming subscription request blocked by VK (403): Model 'claude-haiku-4-5' [anthropic-subscription-vk-refusal]\", function () { if (!ok) { throw new Error(errMsg); } });",
+                  "if (!ok) { pm.execution.setNextRequest(cleanupReq); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-bf-vk",
+                "value": "{{vkval_anthropic-subscription-vk-refusal}}"
+              },
+              {
+                "key": "user-agent",
+                "value": "claude-cli/2.9.0 (external, cli)"
+              },
+              {
+                "key": "authorization",
+                "value": "Bearer sk-ant-oat01-routing-harness-not-a-real-token"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/anthropic/v1/messages",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "anthropic",
+                "v1",
+                "messages"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"model\":\"claude-haiku-4-5\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with the single word: ok.\"}],\"max_tokens\":5}"
+            }
+          }
+        },
+        {
+          "id": "rt-anthropic-subscription-vk-refusal-07-route",
+          "name": "07. streaming subscription request blocked by VK (403): Model 'claude-haiku-4-5' [anthropic-subscription-vk-refusal]",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var cleanupReq = \"cleanup: delete vk [anthropic-subscription-vk-refusal]\";",
+                  "function assertNow() {",
+                  "  if (pm.response.code !== 403) { throw new Error('expected status 403 got ' + pm.response.code + ' body ' + pm.response.text()); }",
+                  "  var body = pm.response.json();",
+                  "  var msg = (body.error && (body.error.message || body.error)) || body.message || '';",
+                  "  var expectedSubstr = pm.variables.replaceIn(\"Model 'claude-haiku-4-5' is not allowed for virtual key 'catwiring-rtvk-anthropic-subscription-vk-refusal-{{run_id}}'\");",
+                  "  if (String(msg).indexOf(expectedSubstr) < 0) { throw new Error('error message=' + msg + ' expected to contain ' + expectedSubstr); }",
+                  "  if (body.type !== 'error') { throw new Error('expected Anthropic error envelope, got ' + body.type); }",
+                  "  if (!body.error || body.error.type !== \"permission_error\") { throw new Error('expected error.type=permission_error, got ' + pm.response.text()); }",
+                  "}",
+                  "var ok = true, errMsg = '';",
+                  "try { assertNow(); } catch (e) { ok = false; errMsg = e.message; }",
+                  "pm.test(\"07. streaming subscription request blocked by VK (403): Model 'claude-haiku-4-5' [anthropic-subscription-vk-refusal]\", function () { if (!ok) { throw new Error(errMsg); } });",
+                  "if (!ok) { pm.execution.setNextRequest(cleanupReq); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-bf-vk",
+                "value": "{{vkval_anthropic-subscription-vk-refusal}}"
+              },
+              {
+                "key": "user-agent",
+                "value": "claude-cli/2.9.0 (external, cli)"
+              },
+              {
+                "key": "authorization",
+                "value": "Bearer sk-ant-oat01-routing-harness-not-a-real-token"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/anthropic/v1/messages",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "anthropic",
+                "v1",
+                "messages"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"model\":\"claude-haiku-4-5\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply with the single word: ok.\"}],\"max_tokens\":5,\"stream\":true}"
             }
           }
         },
@@ -20619,14 +20742,14 @@
                 "method": "DELETE",
                 "header": [],
                 "url": {
-                  "raw": "{{base_url}}/api/providers/catwiring-rt-anthropic-subscription-vk-refusal-{{run_id}}",
+                  "raw": "{{base_url}}/api/providers/anthropic",
                   "host": [
                     "{{base_url}}"
                   ],
                   "path": [
                     "api",
                     "providers",
-                    "catwiring-rt-anthropic-subscription-vk-refusal-{{run_id}}"
+                    "anthropic"
                   ]
                 }
               }

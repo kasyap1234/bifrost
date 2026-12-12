@@ -260,7 +260,10 @@ function routeAssertLines(sid, step, jsNameOf) {
     lines.push(`var expectedSubstr = pm.variables.replaceIn(${JSON.stringify(step.expectErrorSubstr)});`);
     lines.push("if (String(msg).indexOf(expectedSubstr) < 0) { throw new Error('error message=' + msg + ' expected to contain ' + expectedSubstr); }");
   }
-  if (step.expectErrorType) {
+  if (step.expectErrorType && step.endpoint === "anthropic") {
+    lines.push("if (body.type !== 'error') { throw new Error('expected Anthropic error envelope, got ' + body.type); }");
+    lines.push(`if (!body.error || body.error.type !== ${JSON.stringify(step.expectErrorType)}) { throw new Error('expected error.type=${step.expectErrorType}, got ' + pm.response.text()); }`);
+  } else if (step.expectErrorType) {
     lines.push(`if (body.type !== ${JSON.stringify(step.expectErrorType)}) { throw new Error('error type=' + body.type + ' expected ${step.expectErrorType}'); }`);
   }
   return [...lines, ...routeHeaderLines(step, jsNameOf)];
@@ -550,6 +553,7 @@ function expandScenario(sc) {
           messages: [{ role: "user", content: step.content || "Reply with the single word: ok." }],
           max_tokens: 5,
         };
+        if (step.stream) body.stream = true;
         // Request-level fallbacks. The /v1 OpenAI-compatible endpoint takes the
         // string "provider/model" form (not the {provider,model} object form).
         if (step.fallbacks) {
@@ -835,6 +839,24 @@ function expandScenario(sc) {
 // --------------------------------------------------------------------------- //
 // Scenarios — governance × model-catalog routing
 // --------------------------------------------------------------------------- //
+
+function subscriptionRefusals(blocked) {
+  return [false, true].map((stream) => ({
+    type: "route",
+    endpoint: "anthropic",
+    model: PROVIDERS.anthropic.model,
+    bareModel: true,
+    stream,
+    headers: [
+      { key: "user-agent", value: "claude-cli/2.9.0 (external, cli)" },
+      { key: "authorization", value: "Bearer sk-ant-oat01-routing-harness-not-a-real-token" },
+    ],
+    expectStatus: 403,
+    expectErrorType: "permission_error",
+    expectErrorSubstr: `${blocked} is not allowed for virtual key 'catwiring-rtvk-anthropic-subscription-vk-refusal-{{run_id}}'`,
+    label: `${stream ? "streaming" : "non-streaming"} subscription request blocked by VK (403): ${blocked}`,
+  }));
+}
 
 const SCENARIOS = [
   {
@@ -1227,23 +1249,13 @@ const SCENARIOS = [
   {
     id: "anthropic-subscription-vk-refusal",
     title: "A Claude Code subscription request for a model its VK does not permit is refused by the VK",
-    description: "Claude Code on a subscription sends its own OAuth token on /anthropic, so Bifrost skips key selection. The VK permits only gpt-4o-mini on a run-scoped provider, so no provider is allowed for the bare Claude model. The request is pinned to anthropic and governance refuses it with a 403 that names the VK, rather than failing provider resolution with a 400. The token is never sent upstream.",
+    description: "Anthropic is configured without keys. A subscription request on /anthropic with a fresh VK is refused for the provider. After the VK allows only Sonnet, the same Haiku request is refused for the model. Both refusals name the VK and return a 403 permission_error before streaming starts.",
     steps: [
-      { type: "addProvider", keys: [key({ id: "k1", models: [MODEL_B] })] },
-      { type: "createVK", providerConfigs: [vkProvider({ allowedModels: [MODEL_B] })] },
-      {
-        type: "route",
-        endpoint: "anthropic",
-        model: PROVIDERS.anthropic.model,
-        bareModel: true,
-        headers: [
-          { key: "user-agent", value: "claude-cli/2.9.0 (external, cli)" },
-          { key: "authorization", value: "Bearer sk-ant-oat01-routing-harness-not-a-real-token" },
-        ],
-        expectStatus: 403,
-        expectErrorSubstr: "Provider 'anthropic' is not allowed for virtual key 'catwiring-rtvk-anthropic-subscription-vk-refusal-{{run_id}}'",
-        label: "subscription request for a model the VK permits nowhere: 403 naming the VK, not a provider-resolution 400",
-      },
+      { type: "addProvider", providerKind: "standard", providerType: "anthropic", keys: [] },
+      { type: "createVK", providerConfigs: [] },
+      ...subscriptionRefusals("Provider 'anthropic'"),
+      { type: "updateVK", providerConfigs: [{ providerRef: "self", allowedModels: [PROVIDERS.anthropic.altModel] }], expectStatus: 200, label: "allow only Sonnet on anthropic" },
+      ...subscriptionRefusals(`Model '${PROVIDERS.anthropic.model}'`),
       { type: "cleanup" },
     ],
   },
